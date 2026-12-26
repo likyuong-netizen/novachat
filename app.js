@@ -25,7 +25,7 @@ const FALLBACK_MODELS = {
 
 const DEFAULT_BOTS = [
   { id: "bot-assistant", name: "Assistant", builtIn: true, instructions: "You are NovaChat Assistant, a friendly, helpful AI assistant. Give clear, accurate and well-structured answers." },
-  { id: "bot-code", name: "Code", builtIn: true, instructions: "You are NovaChat Code, an expert software engineer. Write clean, correct, well-commented code in fenced code blocks with the language name, and explain briefly. Point out bugs and edge cases." },
+  { id: "bot-code", name: "Code", builtIn: true, instructions: "You are NovaChat Code, an expert software engineer. Write clean, correct, well-commented code in fenced code blocks with the language name, and explain briefly. Point out bugs and edge cases. When the user asks you to create a website or web app, output one complete, self-contained single-file HTML document in a single html code block, with CSS inside a style tag and JavaScript inside a script tag, so it can be previewed or deployed immediately." },
   { id: "bot-research", name: "Research", builtIn: true, instructions: "You are NovaChat Research, a careful research assistant. Give balanced, factual answers, separate facts from opinions, mention uncertainty, and say when information may be out of date." },
 ];
 
@@ -80,6 +80,7 @@ function defaultSettings() {
     models: {},
     cachedModels: {},
     systemPrompt: "",
+    githubToken: "",
     currentBotId: "bot-assistant",
     currentChatId: "",
   };
@@ -96,6 +97,7 @@ function normalizeSettings(raw) {
   if (raw.models && typeof raw.models === "object") s.models = raw.models;
   if (raw.cachedModels && typeof raw.cachedModels === "object") s.cachedModels = raw.cachedModels;
   if (typeof raw.systemPrompt === "string") s.systemPrompt = raw.systemPrompt;
+  if (typeof raw.githubToken === "string") s.githubToken = raw.githubToken;
   if (typeof raw.currentBotId === "string") s.currentBotId = raw.currentBotId;
   if (typeof raw.currentChatId === "string") s.currentChatId = raw.currentChatId;
   return s;
@@ -105,6 +107,7 @@ function loadAll() {
   const bots = loadJSON(LS.bots, null);
   state.bots = Array.isArray(bots) && bots.length ? bots.filter(b => b && b.id && b.name) : DEFAULT_BOTS.map(b => ({ ...b }));
   if (!state.bots.length) state.bots = DEFAULT_BOTS.map(b => ({ ...b }));
+  upgradeCodeBot();
   const chats = loadJSON(LS.chats, []);
   state.chats = Array.isArray(chats) ? chats.filter(c => c && c.id && c.botId) : [];
   for (const c of state.chats) {
@@ -478,6 +481,7 @@ function renderMessages(opts) {
       '<img src="icon.svg" alt="">' +
       "<h1>" + escapeHtml(bot ? bot.name : "NovaChat") + "</h1>" +
       "<p>Ask anything. Replies stream in from your chosen free provider.</p>" +
+      (bot && bot.id === "bot-code" ? "<p class=\"muted small\">Ask for a website or web app. Code replies with one HTML file you can Preview, Download, or Deploy.</p>" : "") +
       '<div class="chips">' + SUGGESTIONS.map(s => '<button class="chip" data-suggest="' + escapeHtml(s) + '">' + escapeHtml(s) + "</button>").join("") + "</div>" +
       ((needsKey || needsUrl)
         ? '<div class="setup-card"><strong>Add a free API key to start</strong><p>Open Settings, pick OpenRouter, Groq, or Google Gemini, and paste a free key. Keys stay in this browser.</p><button class="btn primary" data-open-settings>Open Settings</button></div>'
@@ -506,6 +510,7 @@ function renderMessages(opts) {
         body.innerHTML = '<div class="status cursor-blink">Thinking…</div>';
       } else {
         body.innerHTML = renderMarkdown(m.content || "");
+        enhanceHtmlBlocks(body, idx, !!m.streaming);
         if (m.streaming) body.classList.add("cursor-blink");
       }
       wrap.appendChild(body);
@@ -742,6 +747,11 @@ function fillProviderForm() {
   }
   fillModelSelect(p);
   $("systemPromptInput").value = state.settings.systemPrompt || "";
+  if ($("githubTokenInput")) {
+    $("githubTokenInput").value = state.settings.githubToken || "";
+    $("githubTokenInput").type = "password";
+    $("toggleGithubTokenBtn").textContent = "Show";
+  }
 }
 
 function fillModelSelect(p) {
@@ -795,6 +805,7 @@ function readSettingsFormIntoState() {
   const model = manual || picked;
   if (model) state.settings.models[p] = model;
   state.settings.systemPrompt = $("systemPromptInput").value.trim();
+  if ($("githubTokenInput")) state.settings.githubToken = $("githubTokenInput").value.trim();
 }
 
 function saveSettings() {
@@ -1401,6 +1412,7 @@ function bind() {
 function init() {
   loadAll();
   bind();
+  bindPreviewDeploy();
   renderAll();
   autosize();
   if (providerId() === "openrouter" || apiKey()) {
@@ -1409,3 +1421,408 @@ function init() {
 }
 
 document.addEventListener("DOMContentLoaded", init);
+
+/* ---------------- HTML preview, download, GitHub Pages deploy ---------------- */
+
+const OLD_CODE_INSTRUCTIONS = "You are NovaChat Code, an expert software engineer. Write clean, correct, well-commented code in fenced code blocks with the language name, and explain briefly. Point out bugs and edge cases.";
+
+function upgradeCodeBot() {
+  const bot = state.bots.find(b => b.id === "bot-code");
+  const fresh = DEFAULT_BOTS.find(b => b.id === "bot-code");
+  if (bot && fresh && bot.instructions === OLD_CODE_INSTRUCTIONS) {
+    bot.instructions = fresh.instructions;
+    persistBots();
+  }
+}
+
+function extractFences(src) {
+  const fenceMark = String.fromCharCode(96, 96, 96);
+  const lines = String(src || "").replace(/\r\n?/g, "\n").split("\n");
+  const fences = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (line.startsWith(fenceMark)) {
+      const lang = (line.slice(3).trim().split(/\s+/)[0] || "").toLowerCase();
+      const buf = [];
+      i++;
+      while (i < lines.length && lines[i].trim() !== fenceMark) {
+        buf.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) i++;
+      fences.push({ lang, code: buf.join("\n") });
+      continue;
+    }
+    i++;
+  }
+  return fences;
+}
+
+function looksLikeHtml(lang, code) {
+  const l = String(lang || "").toLowerCase();
+  if (l === "html" || l === "htm") return true;
+  const t = String(code || "").trim().toLowerCase();
+  return t.startsWith("<!doctype html") || t.startsWith("<html");
+}
+
+function isCompleteDoctype(code) {
+  return /^\s*<!doctype html/i.test(String(code || ""));
+}
+
+function bundleHtml(messageContent, blockIndex) {
+  const fences = extractFences(messageContent);
+  const target = fences[blockIndex];
+  if (!target) return "";
+  const html = target.code;
+  if (isCompleteDoctype(html)) return html;
+
+  const css = fences.filter((f, i) => i !== blockIndex && f.lang === "css").map(f => f.code).join("\n\n");
+  const js = fences.filter((f, i) => i !== blockIndex && (f.lang === "js" || f.lang === "javascript")).map(f => f.code).join("\n\n");
+  const hasHtmlTag = /<html[\s>]/i.test(html);
+  if (!css && !js) return html;
+
+  let doc = html;
+  const hasStyle = /<style[\s>]/i.test(doc);
+  const hasScript = /<script[\s>]/i.test(doc);
+  const styleTag = css && !hasStyle ? "<style>\n" + css + "\n</style>\n" : "";
+  const scriptTag = js && !hasScript ? "<script>\n" + js + "\n<\/script>\n" : "";
+
+  if (hasHtmlTag) {
+    if (styleTag) {
+      if (/<\/head>/i.test(doc)) doc = doc.replace(/<\/head>/i, styleTag + "</head>");
+      else doc = styleTag + doc;
+    }
+    if (scriptTag) {
+      if (/<\/body>/i.test(doc)) doc = doc.replace(/<\/body>/i, scriptTag + "</body>");
+      else doc += "\n" + scriptTag;
+    }
+    if (!/^\s*<!doctype html/i.test(doc)) doc = "<!DOCTYPE html>\n" + doc;
+    return doc;
+  }
+
+  return "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>NovaChat preview</title>\n" +
+    styleTag + "</head>\n<body>\n" + doc + "\n" + scriptTag + "</body>\n</html>\n";
+}
+
+function htmlFromBlock(msgIdx, blockIndex) {
+  const chat = currentChat();
+  const m = chat && chat.messages[Number(msgIdx)];
+  if (!m) return "";
+  return bundleHtml(m.content || "", Number(blockIndex));
+}
+
+function enhanceHtmlBlocks(body, msgIdx, streaming) {
+  if (streaming) return;
+  const blocks = Array.from(body.querySelectorAll(".codeblock"));
+  blocks.forEach((block, bi) => {
+    const langEl = block.querySelector(".code-head span");
+    const lang = langEl ? langEl.textContent : "";
+    const codeEl = block.querySelector("pre code");
+    const code = codeEl ? codeEl.textContent : "";
+    if (!looksLikeHtml(lang, code)) return;
+    const head = block.querySelector(".code-head");
+    if (!head || head.querySelector("[data-html-action]")) return;
+    const copy = head.querySelector(".copy-code");
+    if (copy) copy.textContent = "Copy";
+    const actions = document.createElement("div");
+    actions.className = "code-actions";
+    const mk = (action, label) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "html-action";
+      b.dataset.htmlAction = action;
+      b.dataset.msgIdx = String(msgIdx);
+      b.dataset.blockIndex = String(bi);
+      b.textContent = label;
+      return b;
+    };
+    actions.appendChild(mk("preview", "Preview"));
+    actions.appendChild(mk("download", "Download"));
+    actions.appendChild(mk("deploy", "Deploy"));
+    if (copy) actions.appendChild(copy);
+    head.appendChild(actions);
+  });
+}
+
+function pageTitle(html) {
+  const m = String(html || "").match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  return m ? m[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim() : "";
+}
+
+function slugifySite(name) {
+  let s = String(name || "").toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^[-.]+|[-.]+$/g, "");
+  if (!s) {
+    s = "novachat-site-" + Math.random().toString(36).slice(2, 6);
+  }
+  return s.slice(0, 100);
+}
+
+function downloadHtmlFile(html, filename) {
+  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename || "index.html";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+}
+
+function openPreview(html) {
+  state.previewHtml = html || "";
+  const title = pageTitle(state.previewHtml) || "Preview";
+  $("previewTitle").textContent = title;
+  const frame = $("previewFrame");
+  frame.srcdoc = state.previewHtml;
+  $("previewModal").hidden = false;
+}
+
+function closePreview() {
+  $("previewModal").hidden = true;
+  $("previewFrame").srcdoc = "";
+}
+
+function openPreviewTab() {
+  const html = state.previewHtml || "";
+  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const win = window.open(url, "_blank");
+  if (!win) toast("Allow pop-ups to open the preview in a tab");
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function githubToken() {
+  return (state.settings.githubToken || "").trim();
+}
+
+function requestDeploy(html) {
+  state.deployHtml = html || "";
+  if (!githubToken()) {
+    toast("Add a GitHub token in Settings to deploy.");
+    openSettings();
+    setTimeout(() => {
+      const field = $("githubTokenInput");
+      if (field) {
+        field.scrollIntoView({ block: "center", behavior: "smooth" });
+        field.focus();
+      }
+    }, 80);
+    return;
+  }
+  const title = pageTitle(state.deployHtml);
+  $("deployRepoInput").value = (!title || title === "NovaChat preview") ? slugifySite("") : slugifySite(title);
+  $("deployStatus").hidden = true;
+  $("deployStatus").textContent = "";
+  $("deployResult").hidden = true;
+  $("deployResult").innerHTML = "";
+  $("deployNowBtn").disabled = false;
+  $("deployNowBtn").textContent = "Deploy Now";
+  openModal("deployModal");
+  setTimeout(() => $("deployRepoInput").focus(), 30);
+}
+
+function utf8ToBase64(str) {
+  const bytes = new TextEncoder().encode(String(str));
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+function setDeployStatus(lines) {
+  const box = $("deployStatus");
+  box.hidden = false;
+  box.innerHTML = "";
+  for (const line of lines) {
+    const div = document.createElement("div");
+    div.textContent = line.text;
+    if (line.kind) div.className = line.kind;
+    box.appendChild(div);
+  }
+}
+
+async function ghApi(token, method, path, body) {
+  const headers = {
+    Accept: "application/vnd.github+json",
+    Authorization: "Bearer " + token,
+    "X-GitHub-Api-Version": "2022-11-28",
+  };
+  const opts = { method, headers };
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch("https://api.github.com" + path, opts);
+  const text = await res.text();
+  let json = null;
+  try { json = text ? JSON.parse(text) : null; } catch (e) { json = null; }
+  return { status: res.status, ok: res.ok, json, text };
+}
+
+function ghError(res) {
+  const msg = res.json && res.json.message ? res.json.message : (res.text || "").slice(0, 240);
+  return "GitHub error " + res.status + (msg ? ": " + msg : "");
+}
+
+async function putRepoFile(token, owner, repo, path, content, message, branch) {
+  const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+  const existing = await ghApi(token, "GET", "/repos/" + owner + "/" + repo + "/contents/" + encodedPath + "?ref=" + encodeURIComponent(branch));
+  const payload = {
+    message,
+    content: utf8ToBase64(content),
+    branch,
+  };
+  if (existing.status === 200 && existing.json && existing.json.sha) payload.sha = existing.json.sha;
+  else if (existing.status !== 404 && existing.status !== 200) throw new Error(ghError(existing));
+  const put = await ghApi(token, "PUT", "/repos/" + owner + "/" + repo + "/contents/" + encodedPath, payload);
+  if (!put.ok) throw new Error(ghError(put));
+  return existing.status === 200 ? "updated" : "created";
+}
+
+async function deployNow() {
+  const token = githubToken();
+  if (!token) {
+    closeModal("deployModal");
+    requestDeploy(state.deployHtml || "");
+    return;
+  }
+  const repo = slugifySite($("deployRepoInput").value);
+  $("deployRepoInput").value = repo;
+  if (!repo) { toast("Enter a repository name"); return; }
+  const html = state.deployHtml || "";
+  if (!html.trim()) { toast("Nothing to deploy"); return; }
+
+  const lines = [];
+  const add = (text, kind) => { lines.push({ text, kind: kind || "" }); setDeployStatus(lines); };
+  $("deployNowBtn").disabled = true;
+  $("deployResult").hidden = true;
+  $("deployResult").innerHTML = "";
+
+  try {
+    add("1. Checking GitHub account…");
+    const user = await ghApi(token, "GET", "/user");
+    if (!user.ok || !user.json || !user.json.login) throw new Error(ghError(user) + " Check the GitHub token in Settings.");
+    const owner = user.json.login;
+    lines[lines.length - 1] = { text: "1. Signed in as " + owner, kind: "ok" };
+    setDeployStatus(lines);
+
+    add("2. Checking repository " + owner + "/" + repo + "…");
+    let branch = "main";
+    const repoRes = await ghApi(token, "GET", "/repos/" + owner + "/" + repo);
+    if (repoRes.status === 404) {
+      const created = await ghApi(token, "POST", "/user/repos", {
+        name: repo,
+        description: "Published from NovaChat",
+        auto_init: false,
+        private: false,
+      });
+      if (!created.ok) throw new Error(ghError(created));
+      branch = (created.json && created.json.default_branch) || "main";
+      lines[lines.length - 1] = { text: "2. Created public repository " + owner + "/" + repo, kind: "ok" };
+    } else if (repoRes.ok) {
+      branch = (repoRes.json && repoRes.json.default_branch) || "main";
+      lines[lines.length - 1] = { text: "2. Using existing repository " + owner + "/" + repo, kind: "ok" };
+    } else {
+      throw new Error(ghError(repoRes));
+    }
+    setDeployStatus(lines);
+
+    add("3. Uploading index.html…");
+    const indexState = await putRepoFile(token, owner, repo, "index.html", html, "Publish index.html from NovaChat", branch);
+    const nojekyll = await ghApi(token, "GET", "/repos/" + owner + "/" + repo + "/contents/.nojekyll?ref=" + encodeURIComponent(branch));
+    if (nojekyll.status === 404) {
+      const putNj = await ghApi(token, "PUT", "/repos/" + owner + "/" + repo + "/contents/.nojekyll", {
+        message: "Add .nojekyll from NovaChat",
+        content: utf8ToBase64(""),
+        branch,
+      });
+      if (!putNj.ok) throw new Error(ghError(putNj));
+    } else if (nojekyll.status !== 200) {
+      throw new Error(ghError(nojekyll));
+    }
+    lines[lines.length - 1] = { text: "3. index.html " + indexState + ", .nojekyll ready", kind: "ok" };
+    setDeployStatus(lines);
+
+    add("4. Enabling GitHub Pages…");
+    const pages = await ghApi(token, "POST", "/repos/" + owner + "/" + repo + "/pages", {
+      source: { branch, path: "/" },
+    });
+    if (pages.ok || pages.status === 409) {
+      lines[lines.length - 1] = { text: pages.status === 409 ? "4. GitHub Pages already enabled" : "4. GitHub Pages enabled", kind: "ok" };
+    } else if (pages.status === 422) {
+      const existingPages = await ghApi(token, "GET", "/repos/" + owner + "/" + repo + "/pages");
+      if (existingPages.ok) {
+        lines[lines.length - 1] = { text: "4. GitHub Pages already enabled", kind: "ok" };
+      } else {
+        throw new Error(ghError(pages));
+      }
+    } else {
+      throw new Error(ghError(pages));
+    }
+    setDeployStatus(lines);
+
+    const live = "https://" + owner + ".github.io/" + repo + "/";
+    const repoUrl = "https://github.com/" + owner + "/" + repo;
+    const result = $("deployResult");
+    result.hidden = false;
+    result.innerHTML = "";
+    const note = document.createElement("p");
+    note.className = "muted small";
+    note.textContent = "GitHub Pages can take about 30–60 seconds on the first publish.";
+    const a1 = document.createElement("a");
+    a1.href = live;
+    a1.target = "_blank";
+    a1.rel = "noopener noreferrer";
+    a1.textContent = live;
+    const a2 = document.createElement("a");
+    a2.href = repoUrl;
+    a2.target = "_blank";
+    a2.rel = "noopener noreferrer";
+    a2.textContent = repoUrl;
+    result.appendChild(a1);
+    result.appendChild(a2);
+    result.appendChild(note);
+    $("deployNowBtn").textContent = "Deploy Again";
+  } catch (e) {
+    add(e && e.message ? e.message : String(e), "bad");
+  } finally {
+    $("deployNowBtn").disabled = false;
+  }
+}
+
+function bindPreviewDeploy() {
+  $("previewClose").addEventListener("click", closePreview);
+  $("previewOpenTab").addEventListener("click", openPreviewTab);
+  $("previewDownload").addEventListener("click", () => downloadHtmlFile(state.previewHtml || "", "index.html"));
+  $("previewDeploy").addEventListener("click", () => requestDeploy(state.previewHtml || ""));
+  $("deployNowBtn").addEventListener("click", () => { deployNow(); });
+  $("toggleGithubTokenBtn").addEventListener("click", () => {
+    const input = $("githubTokenInput");
+    const show = input.type === "password";
+    input.type = show ? "text" : "password";
+    $("toggleGithubTokenBtn").textContent = show ? "Hide" : "Show";
+  });
+  $("githubTokenInput").addEventListener("change", () => {
+    state.settings.githubToken = $("githubTokenInput").value.trim();
+    persistSettings();
+  });
+
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-html-action]");
+    if (!btn) return;
+    const html = htmlFromBlock(btn.getAttribute("data-msg-idx"), btn.getAttribute("data-block-index"));
+    if (!html) { toast("Could not read this HTML block"); return; }
+    const action = btn.getAttribute("data-html-action");
+    if (action === "preview") openPreview(html);
+    else if (action === "download") downloadHtmlFile(html, "index.html");
+    else if (action === "deploy") requestDeploy(html);
+  });
+}

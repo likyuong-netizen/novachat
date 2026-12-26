@@ -183,8 +183,17 @@
       <label class="label" for="systemPromptInput">Extra system prompt (optional)</label>
       <textarea class="field" id="systemPromptInput" rows="3" placeholder="Added to every bot, e.g. Always answer in Indonesian."></textarea>
 
+      <h3 class="subhead" id="githubDeployHead">GitHub Deploy (optional)</h3>
+      <label class="label" for="githubTokenInput">GitHub Personal Access Token</label>
+      <div class="row">
+        <input class="field" id="githubTokenInput" type="password" placeholder="ghp_... or github_pat_..." autocomplete="off" spellcheck="false">
+        <button class="btn" id="toggleGithubTokenBtn" type="button">Show</button>
+      </div>
+      <p class="muted small"><a class="ext-link" href="https://github.com/settings/tokens/new?scopes=repo&amp;description=NovaChat-Deploy" target="_blank" rel="noopener noreferrer">Create a GitHub token</a>. Needs <code>repo</code> scope to create &amp; publish GitHub Pages sites.</p>
+      <p class="muted small">The token is stored only in this browser (localStorage) and is never included in backups.</p>
+
       <h3 class="subhead">Backup</h3>
-      <p class="muted small">Export or import bots, chats, and memory as JSON. API keys are never exported.</p>
+      <p class="muted small">Export or import bots, chats, and memory as JSON. API keys and the GitHub token are never exported.</p>
       <div class="row wrap">
         <button class="btn" id="exportBtn" type="button">Export JSON</button>
         <button class="btn" id="importBtn" type="button">Import JSON</button>
@@ -196,6 +205,40 @@
         <span class="spacer"></span>
         <button class="btn" data-close="settingsModal">Close</button>
         <button class="btn primary" id="saveSettingsBtn" type="button">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live preview -->
+  <div class="preview-modal" id="previewModal" hidden>
+    <div class="preview-bar">
+      <div class="preview-title" id="previewTitle">Preview</div>
+      <div class="preview-actions">
+        <button class="btn" id="previewOpenTab" type="button">Open in Tab</button>
+        <button class="btn" id="previewDownload" type="button">Download .html</button>
+        <button class="btn" id="previewDeploy" type="button">Deploy</button>
+        <button class="btn" id="previewClose" type="button">Close</button>
+      </div>
+    </div>
+    <iframe id="previewFrame" title="Live preview" sandbox="allow-scripts allow-forms allow-modals"></iframe>
+  </div>
+
+  <!-- Deploy -->
+  <div class="modal" id="deployModal" hidden>
+    <div class="sheet" role="dialog" aria-labelledby="deployModalTitle">
+      <div class="sheet-head">
+        <h2 id="deployModalTitle">Deploy to GitHub Pages</h2>
+        <button class="icon-btn" data-close="deployModal" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <label class="label" for="deployRepoInput">Repository / Site name</label>
+      <input class="field" id="deployRepoInput" maxlength="100" autocomplete="off" spellcheck="false">
+      <p class="muted small">A public repository is created on your GitHub account if it does not exist, then published with GitHub Pages.</p>
+      <div id="deployStatus" class="deploy-status" hidden></div>
+      <div id="deployResult" class="deploy-result" hidden></div>
+      <div class="sheet-actions">
+        <span class="spacer"></span>
+        <button class="btn" data-close="deployModal">Close</button>
+        <button class="btn primary" id="deployNowBtn" type="button">Deploy Now</button>
       </div>
     </div>
   </div>
