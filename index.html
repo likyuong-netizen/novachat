@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="NovaChat — free online AI chat that runs in your browser.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="NovaChat">
+  <title>NovaChat</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar" aria-label="Bots and chats">
+      <div class="side-head">
+        <div class="brand">
+          <img src="icon.svg" alt="" width="28" height="28">
+          <span>NovaChat</span>
+        </div>
+        <button class="icon-btn" id="closeSidebar" aria-label="Close menu" title="Close menu">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+
+      <div class="side-section-head">
+        <span>Bots</span>
+        <button class="text-btn" id="newBotBtn">+ New bot</button>
+      </div>
+      <div id="botList" class="bot-list"></div>
+
+      <div class="side-section-head">
+        <span id="chatListLabel">Chats</span>
+        <button class="text-btn" id="newChatBtn">+ New chat</button>
+      </div>
+      <div id="chatList" class="chat-list"></div>
+
+      <div class="side-foot">
+        <button class="side-action" id="memoryBtn">
+          <svg viewBox="0 0 24 24"><path d="M12 3a4 4 0 0 0-4 4v1a3 3 0 0 0 0 6v1a4 4 0 0 0 8 0v-1a3 3 0 0 0 0-6V7a4 4 0 0 0-4-4z"/><path d="M12 3v16"/></svg>
+          Memory
+        </button>
+        <button class="side-action" id="settingsBtn">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9c.3.6.9 1 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+          Settings
+        </button>
+      </div>
+    </aside>
+    <div id="scrim" hidden></div>
+
+    <main id="main">
+      <header id="topbar">
+        <button class="icon-btn" id="menuBtn" aria-label="Open menu" title="Menu">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <div class="top-title">
+          <div id="botTitle">Assistant</div>
+          <div id="chatTitle" class="muted"></div>
+        </div>
+        <button class="model-badge" id="modelBadge" title="Switch model">
+          <span id="modelBadgeText">Model</span>
+          <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+      </header>
+
+      <section id="messages" aria-live="polite"></section>
+
+      <div id="attachBar" class="attach-bar" hidden></div>
+
+      <footer id="composer">
+        <div class="composer-box">
+          <button class="icon-btn" id="attachBtn" aria-label="Attach file" title="Attach file">
+            <svg viewBox="0 0 24 24"><path d="M21 12.5l-8.5 8.5a5 5 0 0 1-7-7L14 5.5a3.5 3.5 0 0 1 5 5L10.5 19a2 2 0 0 1-3-3L15 8.5"/></svg>
+          </button>
+          <input id="fileInput" type="file" multiple hidden accept=".txt,.md,.markdown,.json,.csv,.tsv,.js,.ts,.jsx,.tsx,.py,.html,.css,.xml,.yml,.yaml,.kt,.java,.c,.cpp,.h,.cs,.go,.rs,.sh,.sql,.log,.ini,.toml,text/*">
+          <textarea id="input" rows="1" placeholder="Ask NovaChat" aria-label="Message"></textarea>
+          <button class="send-btn" id="sendBtn" aria-label="Send" title="Send">
+            <svg class="ico-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+            <svg class="ico-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>
+          </button>
+        </div>
+        <p class="composer-note">NovaChat can make mistakes. Check important info. Your chats stay in this browser.</p>
+      </footer>
+    </main>
+  </div>
+
+  <!-- Model picker -->
+  <div class="modal" id="modelModal" hidden>
+    <div class="sheet" role="dialog" aria-labelledby="modelModalTitle">
+      <div class="sheet-head">
+        <h2 id="modelModalTitle">Choose model</h2>
+        <button class="icon-btn" data-close="modelModal" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <p class="muted small" id="modelProviderLabel"></p>
+      <input class="field" id="modelSearch" type="search" placeholder="Search models" autocomplete="off">
+      <div id="modelList" class="model-list"></div>
+      <div class="sheet-actions">
+        <button class="btn" id="refreshModelsQuick">Refresh Models</button>
+        <button class="btn" data-open-settings>Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bot editor -->
+  <div class="modal" id="botModal" hidden>
+    <div class="sheet" role="dialog" aria-labelledby="botModalTitle">
+      <div class="sheet-head">
+        <h2 id="botModalTitle">New bot</h2>
+        <button class="icon-btn" data-close="botModal" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <label class="label" for="botNameInput">Name</label>
+      <input class="field" id="botNameInput" maxlength="40" placeholder="e.g. Study buddy">
+      <label class="label" for="botInstrInput">Instructions</label>
+      <textarea class="field" id="botInstrInput" rows="6" placeholder="How should this bot behave?"></textarea>
+      <div class="sheet-actions">
+        <button class="btn danger" id="deleteBotBtn" hidden>Delete bot</button>
+        <span class="spacer"></span>
+        <button class="btn" data-close="botModal">Cancel</button>
+        <button class="btn primary" id="saveBotBtn">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Memory -->
+  <div class="modal" id="memoryModal" hidden>
+    <div class="sheet wide" role="dialog" aria-labelledby="memoryModalTitle">
+      <div class="sheet-head">
+        <h2 id="memoryModalTitle">Memory</h2>
+        <button class="icon-btn" data-close="memoryModal" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <p class="muted small">Saved facts are added to every bot's instructions, so they remember you across chats.</p>
+      <div class="row">
+        <textarea class="field" id="memoryInput" rows="2" placeholder="e.g. I prefer answers in Indonesian."></textarea>
+        <button class="btn primary" id="addMemoryBtn">Add</button>
+      </div>
+      <div id="memoryList" class="memory-list"></div>
+    </div>
+  </div>
+
+  <!-- Settings -->
+  <div class="modal" id="settingsModal" hidden>
+    <div class="sheet wide" role="dialog" aria-labelledby="settingsModalTitle">
+      <div class="sheet-head">
+        <h2 id="settingsModalTitle">Settings</h2>
+        <button class="icon-btn" data-close="settingsModal" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+
+      <label class="label" for="providerSelect">Provider</label>
+      <select class="field" id="providerSelect">
+        <option value="openrouter">OpenRouter (free models)</option>
+        <option value="groq">Groq (free tier)</option>
+        <option value="gemini">Google Gemini (free tier)</option>
+        <option value="custom">Custom OpenAI-compatible URL</option>
+      </select>
+
+      <div id="customUrlWrap" hidden>
+        <label class="label" for="customUrlInput">Base URL</label>
+        <input class="field" id="customUrlInput" placeholder="https://example.com/v1" inputmode="url" autocomplete="off" spellcheck="false">
+        <p class="muted small">The server must allow browser requests (CORS). NovaChat calls <code>&lt;base&gt;/models</code> and <code>&lt;base&gt;/chat/completions</code>.</p>
+      </div>
+
+      <label class="label" for="apiKeyInput">API key</label>
+      <div class="row">
+        <input class="field" id="apiKeyInput" type="password" placeholder="Paste your API key" autocomplete="off" spellcheck="false">
+        <button class="btn" id="toggleKeyBtn" type="button">Show</button>
+      </div>
+      <p class="muted small" id="keyLinks"></p>
+      <p class="muted small">Keys are stored only in this browser (localStorage) and are never included in backups.</p>
+
+      <label class="label" for="modelSelect">Model</label>
+      <div class="row">
+        <select class="field" id="modelSelect"></select>
+        <button class="btn" id="refreshModelsBtn" type="button">Refresh Models</button>
+      </div>
+      <input class="field" id="modelManualInput" placeholder="Or type a model id" autocomplete="off" spellcheck="false">
+      <p class="muted small" id="modelStatus"></p>
+
+      <label class="label" for="systemPromptInput">Extra system prompt (optional)</label>
+      <textarea class="field" id="systemPromptInput" rows="3" placeholder="Added to every bot, e.g. Always answer in Indonesian."></textarea>
+
+      <h3 class="subhead">Backup</h3>
+      <p class="muted small">Export or import bots, chats, and memory as JSON. API keys are never exported.</p>
+      <div class="row wrap">
+        <button class="btn" id="exportBtn" type="button">Export JSON</button>
+        <button class="btn" id="importBtn" type="button">Import JSON</button>
+        <input id="importFile" type="file" accept="application/json,.json" hidden>
+      </div>
+
+      <div class="sheet-actions">
+        <button class="btn danger" id="clearDataBtn" type="button">Clear all chats</button>
+        <span class="spacer"></span>
+        <button class="btn" data-close="settingsModal">Close</button>
+        <button class="btn primary" id="saveSettingsBtn" type="button">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>
